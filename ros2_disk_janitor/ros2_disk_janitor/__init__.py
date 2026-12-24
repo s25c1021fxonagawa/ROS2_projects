@@ -1,3 +1,4 @@
-# Copyright 2026 s25c1021fxonagawa
+# Copyright (c) 2026 Kosei Onagawa
+# SPDX-License-Identifier: MIT
 
 """Filesystem monitoring for ROS 2."""

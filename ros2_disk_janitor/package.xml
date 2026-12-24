@@ -1,10 +1,12 @@
 <?xml version="1.0"?>
+<!-- Copyright (c) 2026 Kosei Onagawa -->
+<!-- SPDX-License-Identifier: MIT -->
 <package format="3">
   <name>ros2_disk_janitor</name>
   <version>0.0.1</version>
   <description>Monitor filesystem usage for ROS 2 recording directories.</description>
-  <maintainer email="s25c1021fx@chibatech.ac.jp">s25c1021fxonagawa</maintainer>
-  <license>TODO</license>
+  <maintainer email="s25c1021fx@chibatech.ac.jp">Kosei Onagawa</maintainer>
+  <license>MIT</license>
   <buildtool_depend>ament_python</buildtool_depend>
   <exec_depend>rclpy</exec_depend>
   <exec_depend>rcl_interfaces</exec_depend>

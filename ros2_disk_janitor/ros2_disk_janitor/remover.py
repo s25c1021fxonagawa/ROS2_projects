@@ -1,4 +1,5 @@
-# Copyright 2026 s25c1021fxonagawa
+# Copyright (c) 2026 Kosei Onagawa
+# SPDX-License-Identifier: MIT
 
 from dataclasses import asdict, dataclass
 import json

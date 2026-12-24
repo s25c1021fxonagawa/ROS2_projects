@@ -1,4 +1,5 @@
-# Copyright 2026 s25c1021fxonagawa
+# Copyright (c) 2026 Kosei Onagawa
+# SPDX-License-Identifier: MIT
 
 from setuptools import setup
 
@@ -16,9 +17,9 @@ setup(
     ],
     install_requires=['setuptools'],
     extras_require={'test': ['pytest']},
-    maintainer='s25c1021fxonagawa',
+    maintainer='Kosei Onagawa',
     maintainer_email='s25c1021fx@chibatech.ac.jp',
     description='Monitor filesystem usage for ROS 2 recording directories.',
-    license='TODO',
+    license='MIT',
     entry_points={'console_scripts': ['disk_janitor_node = ros2_disk_janitor.node:main']},
 )
