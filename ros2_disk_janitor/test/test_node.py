@@ -57,8 +57,9 @@ def test_interfaces(tmp_path):
                 executor.spin_once(timeout_sec=0.1)
             assert 0 <= readings[0].data <= 100
             assert reports[0].status[0].name == f'ros2_disk_janitor: {tmp_path}'
-            assert not future.result().success
-            assert json.loads(future.result().message)['error'] == 'not_implemented'
+            assert future.result().success
+            assert json.loads(future.result().message) == report
+            assert (folder / 'a.data').read_bytes() == b'abc'
         finally:
             executor.shutdown()
             peer.destroy_node()

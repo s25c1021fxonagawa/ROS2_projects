@@ -2,6 +2,7 @@
 # SPDX-License-Identifier: MIT
 
 import json
+import time
 
 from diagnostic_msgs.msg import DiagnosticArray, DiagnosticStatus, KeyValue
 import rclpy
@@ -36,7 +37,8 @@ class DiskJanitor(Node):
         self.max_delete_files = setting('max_delete_files', 100)
         self.max_delete_bytes = setting('max_delete_bytes', 2 ** 31)
         self.audit_log_path = setting('audit_log_path', '')
-        if not setting('dry_run', True):
+        self.dry_run = setting('dry_run', True)
+        if not self.dry_run:
             raise ValueError('Only dry_run=true is supported in this version')
         validate_selection(self.patterns, self.max_age_days, self.max_depth,
                            self.max_delete_files, self.max_delete_bytes, self.audit_log_path)
@@ -90,8 +92,14 @@ class DiskJanitor(Node):
         self.diag_pub.publish(report)
 
     def purge(self, request, response):
-        response.success = False
-        response.message = json.dumps({'error': 'not_implemented', 'dry_run': True})
+        try:
+            report = self.preview_purge(time.time_ns())
+        except (OSError, ValueError) as exc:
+            response.success = False
+            response.message = json.dumps({'dry_run': self.dry_run, 'error': str(exc)})
+        else:
+            response.success = report.failed == 0
+            response.message = report.to_json()
         return response
 
 
