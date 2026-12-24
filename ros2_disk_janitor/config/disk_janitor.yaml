@@ -5,3 +5,9 @@ disk_janitor_node:
     warn_percent: 75.0
     min_free_percent: 90.0
     dry_run: true
+    patterns: ['*.mcap', '*.db3', '*.log']
+    max_age_days: 7
+    max_depth: 1
+    max_delete_files: 100
+    max_delete_bytes: 2147483648
+    audit_log_path: ''

@@ -1,6 +1,7 @@
 # Copyright 2026 s25c1021fxonagawa
 
 import json
+import os
 import time
 
 import pytest
@@ -16,7 +17,8 @@ def test_interfaces(tmp_path):
 
     # Keep test requests separate from any running storage service.
     args = ['--ros-args', '-p', f'watch_dirs:=["{tmp_path}"]',
-            '-p', 'poll_interval_s:=0.1']
+            '-p', 'poll_interval_s:=0.1', '-p', 'max_delete_bytes:=3',
+            '-p', 'patterns:=["*.data"]', '-p', 'max_depth:=2']
     for topic in ['/storage/purge', '/storage/usage_percent', '/diagnostics']:
         args.extend(['-r', f'{topic}:=/test_{tmp_path.name.replace("-", "_")}{topic}'])
     with rclpy.init(args=args):
@@ -26,6 +28,17 @@ def test_interfaces(tmp_path):
         executor.add_node(node)
         executor.add_node(peer)
         try:
+            folder = tmp_path / 'logs'
+            folder.mkdir()
+            for name in ['a.data', 'b.data', 'ignored.log']:
+                path = folder / name
+                path.write_bytes(b'abc')
+                os.utime(path, ns=(0, 0))
+            selected = node.select_candidates(time.time_ns())
+            assert [item.path for item in selected] == [folder / 'a.data']
+            assert node.max_delete_files == 100
+            assert node.max_age_days == 7
+            assert node.audit_log_path == ''
             readings, reports = [], []
             peer.create_subscription(Float32, '/storage/usage_percent', readings.append, 1)
             peer.create_subscription(DiagnosticArray, '/diagnostics', reports.append, 1)

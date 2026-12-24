@@ -13,6 +13,7 @@ from std_msgs.msg import Float32
 from std_srvs.srv import Trigger
 
 from .monitor import usage_percent, validate_settings
+from .selector import limit_candidates, scan_watch_dirs
 
 
 class DiskJanitor(Node):
@@ -27,6 +28,12 @@ class DiskJanitor(Node):
         interval = setting('poll_interval_s', 60.0)
         self.warn = setting('warn_percent', 75.0)
         self.error = setting('min_free_percent', 90.0)
+        self.patterns = setting('patterns', ['*.mcap', '*.db3', '*.log'])
+        self.max_age_days = setting('max_age_days', 7)
+        self.max_depth = setting('max_depth', 1)
+        self.max_delete_files = setting('max_delete_files', 100)
+        self.max_delete_bytes = setting('max_delete_bytes', 2 ** 31)
+        self.audit_log_path = setting('audit_log_path', '')
         if not setting('dry_run', True):
             raise ValueError('Only dry_run=true is supported in this version')
         self.paths = validate_settings(paths, interval, self.warn, self.error)
@@ -37,6 +44,11 @@ class DiskJanitor(Node):
         self.create_service(Trigger, '/storage/purge', self.purge)
         self.create_timer(interval, self.poll)
         self.poll()
+
+    def select_candidates(self, now_ns):
+        ordered = scan_watch_dirs(self.paths, self.patterns, self.max_age_days,
+                                  now_ns, self.max_depth)
+        return limit_candidates(ordered, self.max_delete_files, self.max_delete_bytes)
 
     def poll(self):
         report = DiagnosticArray()
