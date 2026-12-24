@@ -57,12 +57,16 @@ class DiskJanitor(Node):
         self.create_timer(interval, self.poll)
         self.poll()
 
-    def select_candidates(self, now_ns):
-        ordered = scan_watch_dirs(self.paths, self.patterns, self.max_age_days,
+    def _candidates(self, paths, now_ns):
+        ordered = scan_watch_dirs(paths, self.patterns, self.max_age_days,
                                   now_ns, self.max_depth)
         if self.audit_log_path:
             audit = Path(self.audit_log_path)
             ordered = [item for item in ordered if item.path != audit]
+        return ordered
+
+    def select_candidates(self, now_ns):
+        ordered = self._candidates(self.paths, now_ns)
         return limit_candidates(ordered, self.max_delete_files, self.max_delete_bytes)
 
     def preview_purge(self, now_ns):
@@ -71,6 +75,7 @@ class DiskJanitor(Node):
     def poll(self):
         report = DiagnosticArray()
         report.header.stamp = self.get_clock().now().to_msg()
+        now_ns = time.time_ns()
         readings = []
         for path in self.paths:
             status = DiagnosticStatus(name=f'ros2_disk_janitor: {path}')
@@ -88,11 +93,16 @@ class DiskJanitor(Node):
                     status.level, status.message = DiagnosticStatus.WARN, 'High usage'
                 else:
                     status.level, status.message = DiagnosticStatus.OK, 'OK'
+            try:
+                count = str(len(self._candidates([path], now_ns)))
+            except (OSError, ValueError) as exc:
+                status.level, status.message = DiagnosticStatus.ERROR, str(exc)
+                count = 'unavailable'
             status.values = [
                 KeyValue(key='usage_percent', value=value),
                 KeyValue(key='warn_percent', value=str(self.warn)),
                 KeyValue(key='min_free_percent', value=str(self.error)),
-                KeyValue(key='candidate_count', value='unavailable'),
+                KeyValue(key='candidate_count', value=count),
                 KeyValue(key='last_purge_epoch', value='0'),
             ]
             report.status.append(status)

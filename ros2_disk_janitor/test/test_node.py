@@ -70,6 +70,14 @@ def test_interfaces(tmp_path, dry_run):
             assert (folder / 'a.data').exists() == dry_run
             assert (folder / 'b.data').read_bytes() == b'abc'
             assert (folder / 'ignored.log').read_bytes() == b'abc'
+            expected_count = '2' if dry_run else '1'
+            deadline = time.monotonic() + 5
+            while True:
+                values = {kv.key: kv.value for kv in reports[-1].status[0].values}
+                if values['candidate_count'] == expected_count:
+                    break
+                assert time.monotonic() < deadline
+                executor.spin_once(timeout_sec=0.1)
         finally:
             executor.shutdown()
             peer.destroy_node()
