@@ -2,10 +2,6 @@
 
 [![ROS 2 tests](https://github.com/s25c1021fxonagawa/ROS2_projects/actions/workflows/ros2.yml/badge.svg?branch=main)](https://github.com/s25c1021fxonagawa/ROS2_projects/actions/workflows/ros2.yml)
 
-`disk_janitor_node` は、rosbag やログの保存先があるファイルシステムの使用率を ROS 2 で配信します。ディレクトリ内のファイルサイズの合計ではなく、保存先のディスクにどれだけ空きがあるかを監視できます。
-
-**この版ではファイルを削除しません。** 削除候補を集計する処理はありますが、`/storage/purge` からはまだ利用できません。`dry_run: false` を指定すると起動を拒否します。
-
 ## 動作環境
 
 - Ubuntu 24.04、ROS 2 Kilted、Python 3.12、Bash
@@ -126,8 +122,6 @@ $ colcon test-result --verbose
 
 - スクリプトの添削・バグが発生しやすい箇所の指摘
 - README及びLICENSEの添削
-
-上記に加え、実装コード、テスト、GitHub Actions の設定、README と LICENSE の原案作成にも生成AIを使用しました。
 
 ## ライセンス
 
