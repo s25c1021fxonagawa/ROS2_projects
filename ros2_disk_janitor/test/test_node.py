@@ -158,3 +158,60 @@ def test_concurrent_purge_returns_busy(tmp_path, monkeypatch):
             release.set()
             executor.shutdown()
             node.destroy_node()
+
+
+@pytest.mark.parametrize('mode', ['run', 'launch'])
+def test_installed_node(mode, tmp_path, monkeypatch):
+    """Start the installed executable and verify diagnostics from a separate process."""
+    rclpy = pytest.importorskip('rclpy')
+    import signal
+    import subprocess
+    from diagnostic_msgs.msg import DiagnosticArray
+
+    monkeypatch.setenv('ROS_AUTOMATIC_DISCOVERY_RANGE', 'LOCALHOST')
+    monkeypatch.setenv('ROS_DOMAIN_ID', str(10 + uuid4().int % 80))
+    watched = tmp_path / 'records'
+    watched.mkdir()
+    record = watched / 'example.log'
+    record.write_bytes(b'test')
+    os.utime(record, ns=(0, 0))
+    if mode == 'run':
+        command = ['ros2', 'run', 'ros2_disk_janitor', 'disk_janitor_node', '--ros-args',
+                   '-p', f'watch_dirs:=["{watched}"]', '-p', 'poll_interval_s:=0.2']
+    else:
+        config = tmp_path / 'test.yaml'
+        config.write_text('disk_janitor_node:\n  ros__parameters:\n'
+                          f'    watch_dirs: ["{watched}"]\n    poll_interval_s: 0.2\n')
+        command = ['ros2', 'launch', 'ros2_disk_janitor', 'disk_janitor.launch.py',
+                   f'params_file:={config}']
+
+    with rclpy.init(args=[]):
+        peer = rclpy.create_node('janitor_cli_test')
+        reports = []
+        peer.create_subscription(DiagnosticArray, '/diagnostics', reports.append, 10)
+        process = subprocess.Popen(command, start_new_session=True)
+        try:
+            deadline = time.monotonic() + 15
+            while time.monotonic() < deadline:
+                assert process.poll() is None, f'ros2 {mode} exited early'
+                rclpy.spin_once(peer, timeout_sec=0.2)
+                for report in reports:
+                    for status in report.status:
+                        if status.name == f'ros2_disk_janitor: {watched}':
+                            values = {kv.key: kv.value for kv in status.values}
+                            assert values['candidate_count'] == '1'
+                            assert values['last_purge_epoch'] == '0'
+                            assert record.read_bytes() == b'test'
+                            return
+                reports.clear()
+            pytest.fail(f'No diagnostics from ros2 {mode}')
+        finally:
+            peer.destroy_node()
+            if process.poll() is None:
+                os.killpg(process.pid, signal.SIGINT)
+                try:
+                    process.wait(timeout=8)
+                except subprocess.TimeoutExpired:
+                    os.killpg(process.pid, signal.SIGKILL)
+                    process.wait()
+                    pytest.fail(f'ros2 {mode} did not stop on SIGINT')

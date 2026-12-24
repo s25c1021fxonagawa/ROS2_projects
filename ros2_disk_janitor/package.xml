@@ -17,5 +17,6 @@
   <exec_depend>launch_ros</exec_depend>
   <exec_depend>ros2launch</exec_depend>
   <test_depend>python3-pytest</test_depend>
+  <test_depend>ros2run</test_depend>
   <export><build_type>ament_python</build_type></export>
 </package>
