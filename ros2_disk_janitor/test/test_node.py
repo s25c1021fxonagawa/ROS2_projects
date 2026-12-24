@@ -215,3 +215,33 @@ def test_installed_node(mode, tmp_path, monkeypatch):
                     os.killpg(process.pid, signal.SIGKILL)
                     process.wait()
                     pytest.fail(f'ros2 {mode} did not stop on SIGINT')
+
+
+def test_missing_root_aborts_batch_and_allows_retry(tmp_path):
+    rclpy = pytest.importorskip('rclpy')
+    from std_srvs.srv import Trigger
+    from ros2_disk_janitor.node import DiskJanitor
+
+    first, second = tmp_path / 'a', tmp_path / 'b'
+    first.mkdir()
+    second.mkdir()
+    record = first / 'old.log'
+    record.write_bytes(b'old')
+    os.utime(record, ns=(0, 0))
+    args = ['--ros-args', '-p', f'watch_dirs:=["{first}","{second}"]',
+            '-p', 'dry_run:=false', '-r', f'/storage/purge:=/test_{uuid4().hex}/purge']
+    with rclpy.init(args=args):
+        node = DiskJanitor()
+        try:
+            second.rmdir()
+            failed = node.purge(Trigger.Request(), Trigger.Response())
+            assert not failed.success and 'error' in json.loads(failed.message)
+            assert record.read_bytes() == b'old'
+            assert node._last_purge == {first: 0, second: 0}
+            second.mkdir()
+            retry = node.purge(Trigger.Request(), Trigger.Response())
+            assert retry.success and json.loads(retry.message)['deleted'] == 1
+            assert not record.exists()
+            assert node._last_purge[first] > 0 and node._last_purge[second] == 0
+        finally:
+            node.destroy_node()

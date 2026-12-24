@@ -149,3 +149,24 @@ def test_audit_write_failure_stops_batch(tmp_path, monkeypatch):
     monkeypatch.setattr(os, 'write', lambda fd, data: 0)
     report = remove_selected(items, [tmp_path], str(tmp_path / 'audit.jsonl'))
     assert report.audit_error and report.deleted == 1 and items[1].path.exists()
+
+
+@pytest.mark.parametrize('kind', ['hardlink', 'fifo', 'linked_parent', 'missing_parent'])
+def test_unsafe_audit_target_stops_before_unlink(tmp_path, kind):
+    record = old_log(tmp_path)
+    target = tmp_path / 'audit.jsonl'
+    if kind == 'hardlink':
+        os.link(record, target)
+    elif kind == 'fifo':
+        os.mkfifo(target)
+    elif kind == 'linked_parent':
+        (tmp_path / 'alias').symlink_to(tmp_path)
+        target = tmp_path / 'alias' / target.name
+    else:
+        target = tmp_path / 'missing' / target.name
+    items = scan_candidates(tmp_path, ['*.log'], 0, 1)
+    report = remove_selected(items, [tmp_path], str(target))
+    assert report.audit_error and report.deleted == report.freed_bytes == 0
+    assert record.read_bytes() == b'abc'
+    if kind == 'linked_parent':
+        assert not (tmp_path / 'audit.jsonl').exists()
