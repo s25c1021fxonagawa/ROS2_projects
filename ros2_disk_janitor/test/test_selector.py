@@ -174,3 +174,11 @@ def test_oldest_first_across_roots(tmp_path):
         os.utime(path, ns=(stamp, stamp))
     found = scan_watch_dirs([tmp_path, child], PATTERNS, 7, WEEK_NS + 3, 2)
     assert [item.path for item in found] == paths
+
+
+def test_candidate_size(tmp_path):
+    path = tmp_path / 'bag.db3'
+    path.write_bytes(b'abc')
+    now = path.stat().st_mtime_ns + WEEK_NS + 1
+    item, = scan_watch_dirs([tmp_path], PATTERNS, 7, now)
+    assert item.size_bytes == 3

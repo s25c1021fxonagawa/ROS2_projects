@@ -17,6 +17,7 @@ DAY_NS = 86_400 * 1_000_000_000
 class Candidate:
     path: Path
     mtime_ns: int
+    size_bytes: int
 
 
 def matches_file(name: str, metadata: os.stat_result, patterns: Sequence[str],
@@ -68,7 +69,7 @@ def scan_candidates(root: Path, patterns: Sequence[str], max_age_days: int,
                 # A parent may have been replaced since fwalk opened it.
                 path = current / name
                 if os.path.realpath(path, strict=True) == str(path):
-                    candidates.append(Candidate(path, metadata.st_mtime_ns))
+                    candidates.append(Candidate(path, metadata.st_mtime_ns, metadata.st_size))
             except FileNotFoundError:
                 # A recorder may rotate its logs during the scan.
                 continue
