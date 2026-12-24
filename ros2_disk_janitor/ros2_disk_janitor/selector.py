@@ -86,7 +86,17 @@ def scan_watch_dirs(paths: Sequence[Path | str], patterns: Sequence[str],
     return sorted(unique.values(), key=lambda item: (item.mtime_ns, item.path))
 
 
-def limit_candidates(ordered: Sequence[Candidate], max_delete_files: int) -> list[Candidate]:
-    if type(max_delete_files) is not int or max_delete_files < 0:
-        raise ValueError('max_delete_files must be a non-negative integer')
-    return list(ordered[:max_delete_files])
+def limit_candidates(ordered: Sequence[Candidate], max_delete_files: int,
+                     max_delete_bytes: int = 2 ** 31) -> list[Candidate]:
+    """Take the oldest prefix. Never skip a large file to select newer ones."""
+    for limit in (max_delete_files, max_delete_bytes):
+        if type(limit) is not int or limit < 0:
+            raise ValueError('limits must be non-negative integers')
+    selected = []
+    remaining = max_delete_bytes
+    for item in ordered:
+        if len(selected) >= max_delete_files or not remaining or item.size_bytes > remaining:
+            break
+        selected.append(item)
+        remaining -= item.size_bytes
+    return selected

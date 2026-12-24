@@ -194,3 +194,16 @@ def test_file_limit(tmp_path, limit, expected):
 def test_negative_file_limit():
     with pytest.raises(ValueError):
         limit_candidates([], -1)
+
+
+@pytest.mark.parametrize('files, budget, count', [
+    (3, 0, 0), (3, 3, 0), (3, 4, 1), (3, 5, 1), (3, 7, 2), (3, 8, 3), (1, 8, 1),
+])
+def test_combined_limits(tmp_path, files, budget, count):
+    items = [Candidate(tmp_path / str(i), i, n) for i, n in enumerate([4, 3, 1])]
+    assert limit_candidates(items, files, budget) == items[:count]
+
+
+def test_negative_budget():
+    with pytest.raises(ValueError):
+        limit_candidates([], 1, -1)
