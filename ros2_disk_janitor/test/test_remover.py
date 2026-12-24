@@ -118,3 +118,34 @@ def test_empty_deletion(tmp_path):
     report = remove_selected([], [tmp_path])
     assert not report.dry_run
     assert report.candidates == report.failed == report.deleted == report.freed_bytes == 0
+
+
+def test_audit_appends_successes_only(tmp_path):
+    log = tmp_path / 'audit.jsonl'
+    log.write_text('{}\n')
+    old_log(tmp_path, 'a.log')
+    gone = old_log(tmp_path, 'b.log')
+    items = scan_candidates(tmp_path, ['*.log'], 0, 1)
+    gone.unlink()
+    report = remove_selected(items, [tmp_path], str(log))
+    assert (report.deleted, report.failed) == (1, 1)
+    previous, entry = map(json.loads, log.read_text().splitlines())
+    assert previous == {} and entry['timestamp'] > 0
+    assert entry['path'] == str(tmp_path / 'a.log') and entry['size_bytes'] == 3
+
+
+def test_audit_open_failure_prevents_deletion(tmp_path):
+    path = old_log(tmp_path)
+    log = tmp_path / 'link'
+    log.symlink_to(path)
+    report = remove_selected(scan_candidates(tmp_path, ['*.log'], 0, 1), [tmp_path], str(log))
+    assert report.audit_error and report.deleted == 0 and path.read_bytes() == b'abc'
+
+
+def test_audit_write_failure_stops_batch(tmp_path, monkeypatch):
+    old_log(tmp_path, 'a.log')
+    old_log(tmp_path, 'b.log')
+    items = scan_candidates(tmp_path, ['*.log'], 0, 1)
+    monkeypatch.setattr(os, 'write', lambda fd, data: 0)
+    report = remove_selected(items, [tmp_path], str(tmp_path / 'audit.jsonl'))
+    assert report.audit_error and report.deleted == 1 and items[1].path.exists()

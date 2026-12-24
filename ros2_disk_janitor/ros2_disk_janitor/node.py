@@ -2,6 +2,7 @@
 # SPDX-License-Identifier: MIT
 
 import json
+from pathlib import Path
 from threading import Lock
 import time
 
@@ -59,6 +60,9 @@ class DiskJanitor(Node):
     def select_candidates(self, now_ns):
         ordered = scan_watch_dirs(self.paths, self.patterns, self.max_age_days,
                                   now_ns, self.max_depth)
+        if self.audit_log_path:
+            audit = Path(self.audit_log_path)
+            ordered = [item for item in ordered if item.path != audit]
         return limit_candidates(ordered, self.max_delete_files, self.max_delete_bytes)
 
     def preview_purge(self, now_ns):
@@ -104,12 +108,12 @@ class DiskJanitor(Node):
         try:
             selected = self.select_candidates(time.time_ns())
             report = (preview(selected) if self.dry_run
-                      else remove_selected(selected, self.paths))
+                      else remove_selected(selected, self.paths, self.audit_log_path))
         except (OSError, ValueError) as exc:
             response.success = False
             response.message = json.dumps({'dry_run': self.dry_run, 'error': str(exc)})
         else:
-            response.success = report.failed == 0
+            response.success = report.failed == 0 and not report.audit_error
             response.message = report.to_json()
         finally:
             self._purge_lock.release()
