@@ -53,3 +53,8 @@ def checked_parent(item: Candidate, roots: Sequence[Path]):
         yield fd
     finally:
         os.close(fd)
+
+
+def remove_one(item: Candidate, roots: Sequence[Path]) -> None:
+    with checked_parent(item, roots) as fd:
+        os.unlink(item.path.name, dir_fd=fd)

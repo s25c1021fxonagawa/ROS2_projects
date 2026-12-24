@@ -6,7 +6,7 @@ import os
 
 import pytest
 
-from ros2_disk_janitor.remover import checked_parent, preview
+from ros2_disk_janitor.remover import checked_parent, preview, remove_one
 from ros2_disk_janitor.selector import Candidate, limit_candidates, scan_candidates
 
 
@@ -77,3 +77,16 @@ def test_reject_changed_target(tmp_path, change):
         item = Candidate.snapshot(outside, outside.stat())
     with pytest.raises((OSError, ValueError)), checked_parent(item, [root]):
         pytest.fail('unsafe candidate accepted')
+
+
+def test_remove_only_selected_regular_file(tmp_path):
+    folder = tmp_path / 'logs'
+    folder.mkdir()
+    path = old_log(folder)
+    keep = old_log(folder, 'keep.txt')
+    item, = scan_candidates(tmp_path, ['*.log'], 0, 1, 2)
+    remove_one(item, [tmp_path])
+    assert not path.exists()
+    assert folder.is_dir() and keep.read_bytes() == b'abc'
+    with pytest.raises(FileNotFoundError):
+        remove_one(item, [tmp_path])
