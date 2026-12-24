@@ -5,7 +5,7 @@ import socket
 
 import pytest
 
-from ros2_disk_janitor.selector import matches_file
+from ros2_disk_janitor.selector import matches_file, scan_candidates
 
 
 PATTERNS = ('*.mcap', '*.db3', '*.log')
@@ -65,3 +65,51 @@ def test_exclude_non_regular_entries(tmp_path, monkeypatch):
             info = (tmp_path / name).lstat()
             now = info.st_mtime_ns + WEEK_NS + 1
             assert not matches_file(name, info, PATTERNS, 7, now)
+
+
+def test_scan_depth_and_filters(tmp_path):
+    child = tmp_path / 'bags'
+    nested = child / 'older'
+    nested.mkdir(parents=True)
+    files = [tmp_path / 'a.log', child / 'b.db3', nested / 'c.mcap']
+    for path in [*files, tmp_path / 'ignored.txt']:
+        path.touch()
+        os.utime(path, ns=(0, 0))
+    (tmp_path / 'new.log').touch()
+    now = WEEK_NS + 1
+    assert scan_candidates(tmp_path, PATTERNS, 7, now) == files[:1]
+    for depth in (2, 3, 4):
+        found = scan_candidates(tmp_path, PATTERNS, 7, now, depth)
+        assert found == files[:depth]
+    assert all(path.exists() for path in files)
+
+
+def test_default_depth_prunes_before_open(tmp_path, monkeypatch):
+    (tmp_path / 'child').mkdir()
+    original_open = os.open
+
+    def check_open(path, *args, **kwargs):
+        assert os.path.basename(path) != 'child'
+        return original_open(path, *args, **kwargs)
+
+    monkeypatch.setattr(os, 'open', check_open)
+    assert scan_candidates(tmp_path, PATTERNS, 7, WEEK_NS) == []
+
+
+def test_scan_skips_links(tmp_path):
+    root = tmp_path / 'watch'
+    root.mkdir()
+    outside = tmp_path / 'outside.log'
+    outside.touch()
+    (root / 'alias.log').symlink_to(outside)
+    (root / 'parent').symlink_to(tmp_path)
+    now = outside.stat().st_mtime_ns + WEEK_NS + 1
+    assert scan_candidates(root, PATTERNS, 7, now, 3) == []
+    with pytest.raises(ValueError):
+        scan_candidates(root / 'parent', PATTERNS, 7, now)
+
+
+@pytest.mark.parametrize('depth', [0, -1, 1.5, True])
+def test_invalid_scan_depth(tmp_path, depth):
+    with pytest.raises(ValueError, match='max_depth'):
+        scan_candidates(tmp_path, PATTERNS, 7, WEEK_NS, depth)

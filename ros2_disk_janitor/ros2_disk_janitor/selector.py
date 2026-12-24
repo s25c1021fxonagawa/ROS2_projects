@@ -1,7 +1,9 @@
 # Copyright 2026 s25c1021fxonagawa
 
 from fnmatch import fnmatchcase
+import os
 from os import stat_result
+from pathlib import Path
 import stat
 from typing import Sequence
 
@@ -28,3 +30,35 @@ def matches_file(name: str, metadata: stat_result, patterns: Sequence[str],
     if metadata.st_mtime_ns >= cutoff_ns:
         return False
     return any(fnmatchcase(name, pattern) for pattern in patterns)
+
+
+def scan_candidates(root: Path, patterns: Sequence[str], max_age_days: int,
+                    now_ns: int, max_depth: int = 1) -> list[Path]:
+    """Scan one validated watch directory. Depth 1 includes only direct files.
+
+    Return unsorted matches for inspection, not an authorized deletion list.
+    """
+    if type(max_depth) is not int or max_depth < 1:
+        raise ValueError('max_depth must be a positive integer')
+    if not root.is_absolute() or not stat.S_ISDIR(root.lstat().st_mode):
+        raise ValueError('expected an absolute, non-symlink directory')
+
+    def raise_error(error):
+        raise error
+
+    candidates = []
+    for directory, children, files, fd in os.fwalk(
+            root, topdown=True, onerror=raise_error, follow_symlinks=False):
+        current = Path(directory)
+        depth = len(current.relative_to(root).parts) + 1
+        if depth >= max_depth:
+            children.clear()
+        for name in files:
+            try:
+                metadata = os.stat(name, dir_fd=fd, follow_symlinks=False)
+            except FileNotFoundError:
+                # A recorder may rotate its logs during the scan.
+                continue
+            if matches_file(name, metadata, patterns, max_age_days, now_ns):
+                candidates.append(current / name)
+    return candidates
