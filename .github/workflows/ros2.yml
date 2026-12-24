@@ -1,0 +1,20 @@
+# Copyright 2026 s25c1021fxonagawa
+name: ROS 2 tests
+on: [push, pull_request, workflow_dispatch]
+permissions:
+  contents: read
+jobs:
+  kilted:
+    runs-on: ubuntu-24.04
+    container: ros:kilted-ros-base
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+      - name: Build and test ros2_disk_janitor
+        shell: bash
+        run: |
+          source /opt/ros/kilted/setup.bash
+          colcon build --packages-select ros2_disk_janitor
+          source install/setup.bash
+          python3 -c 'import rclpy, ros2_disk_janitor.node'
+          python3 -m pytest -v ros2_disk_janitor/test
