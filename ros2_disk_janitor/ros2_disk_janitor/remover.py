@@ -21,9 +21,13 @@ class PurgeReport:
     deleted: int = 0
     failed: int = 0
     freed_bytes: int = 0
+    errors: tuple[str, ...] = ()
 
     def to_json(self) -> str:
-        return json.dumps(asdict(self), separators=(",", ":"))
+        data = asdict(self)
+        if not self.errors:
+            del data["errors"]
+        return json.dumps(data, separators=(",", ":"))
 
 
 def preview(selected: Sequence[Candidate]) -> PurgeReport:
@@ -58,3 +62,22 @@ def checked_parent(item: Candidate, roots: Sequence[Path]):
 def remove_one(item: Candidate, roots: Sequence[Path]) -> None:
     with checked_parent(item, roots) as fd:
         os.unlink(item.path.name, dir_fd=fd)
+
+
+def remove_selected(selected: Sequence[Candidate], roots: Sequence[Path]) -> PurgeReport:
+    """Process the limited snapshot once, without replacing failed candidates."""
+    deleted = freed = failed = 0
+    errors = []
+    for item in selected:
+        try:
+            remove_one(item, roots)
+        except (OSError, ValueError) as exc:
+            failed += 1
+            if len(errors) < 5:
+                errors.append(f'{item.path}: {exc}')
+        else:
+            deleted += 1
+            freed += item.size_bytes
+    return PurgeReport(candidates=len(selected), dry_run=False,
+                       estimated_bytes=sum(item.size_bytes for item in selected),
+                       deleted=deleted, failed=failed, freed_bytes=freed, errors=tuple(errors))

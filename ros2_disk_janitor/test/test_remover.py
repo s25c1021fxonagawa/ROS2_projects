@@ -6,7 +6,7 @@ import os
 
 import pytest
 
-from ros2_disk_janitor.remover import checked_parent, preview, remove_one
+from ros2_disk_janitor.remover import checked_parent, preview, remove_one, remove_selected
 from ros2_disk_janitor.selector import Candidate, limit_candidates, scan_candidates
 
 
@@ -90,3 +90,31 @@ def test_remove_only_selected_regular_file(tmp_path):
     assert folder.is_dir() and keep.read_bytes() == b'abc'
     with pytest.raises(FileNotFoundError):
         remove_one(item, [tmp_path])
+
+
+def test_partial_failure_continues_and_caps_details(tmp_path, monkeypatch):
+    for i in range(7):
+        old_log(tmp_path, f'{i}.log')
+    items = sorted(scan_candidates(tmp_path, ['*.log'], 0, 1), key=lambda item: item.path)
+    unlink = os.unlink
+
+    def deny_first_six(name, *, dir_fd):
+        if name != '6.log':
+            raise PermissionError('denied')
+        unlink(name, dir_fd=dir_fd)
+
+    monkeypatch.setattr(os, 'unlink', deny_first_six)
+    report = remove_selected(items, [tmp_path])
+    assert not report.dry_run
+    assert (report.candidates, report.failed, report.deleted) == (7, 6, 1)
+    assert (report.estimated_bytes, report.freed_bytes) == (21, 3)
+    errors = json.loads(report.to_json())['errors']
+    assert len(errors) == 5 and '4.log' in errors[-1]
+    assert all(item.path.exists() for item in items[:6])
+    assert not items[-1].path.exists()
+
+
+def test_empty_deletion(tmp_path):
+    report = remove_selected([], [tmp_path])
+    assert not report.dry_run
+    assert report.candidates == report.failed == report.deleted == report.freed_bytes == 0
