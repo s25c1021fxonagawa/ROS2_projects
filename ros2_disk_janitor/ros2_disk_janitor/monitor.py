@@ -15,15 +15,19 @@ def watch_root(raw) -> Path:
     return path
 
 
-def validate_settings(paths, interval, warn, error):
-    if not paths:
+def watch_roots(paths) -> list[Path]:
+    if not paths or isinstance(paths, str):
         raise ValueError('watch_dirs is required')
+    return sorted({watch_root(raw) for raw in paths})
+
+
+def validate_settings(paths, interval, warn, error):
     if not math.isfinite(interval) or interval < 1e-9 or interval >= 2**63 / 1e9:
         raise ValueError('invalid poll_interval_s')
     if not 0 <= warn < error <= 100:
         raise ValueError('expected 0 <= warn_percent < min_free_percent <= 100')
 
-    return sorted({watch_root(raw) for raw in paths})
+    return watch_roots(paths)
 
 
 def usage_percent(path):

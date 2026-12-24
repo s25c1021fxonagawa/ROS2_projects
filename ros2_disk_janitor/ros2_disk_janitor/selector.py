@@ -6,7 +6,7 @@ from pathlib import Path
 import stat
 from typing import Sequence
 
-from .monitor import watch_root
+from .monitor import watch_root, watch_roots
 
 
 DAY_NS = 86_400 * 1_000_000_000
@@ -65,4 +65,13 @@ def scan_candidates(root: Path, patterns: Sequence[str], max_age_days: int,
             except FileNotFoundError:
                 # A recorder may rotate its logs during the scan.
                 continue
+    return candidates
+
+
+def scan_watch_dirs(paths: Sequence[Path | str], patterns: Sequence[str],
+                    max_age_days: int, now_ns: int, max_depth: int = 1) -> list[Path]:
+    """Scan each distinct watch root once using a shared reference time."""
+    candidates = []
+    for root in watch_roots(paths):
+        candidates.extend(scan_candidates(root, patterns, max_age_days, now_ns, max_depth))
     return candidates

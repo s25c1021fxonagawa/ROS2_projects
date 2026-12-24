@@ -2,10 +2,11 @@
 
 import os
 import socket
+from unittest.mock import patch
 
 import pytest
 
-from ros2_disk_janitor.selector import matches_file, scan_candidates
+from ros2_disk_janitor.selector import matches_file, scan_candidates, scan_watch_dirs
 
 
 PATTERNS = ('*.mcap', '*.db3', '*.log')
@@ -140,3 +141,24 @@ def test_parent_replaced_during_scan(tmp_path, monkeypatch):
     monkeypatch.setattr('ros2_disk_janitor.selector.matches_file', swap_after_match)
     assert scan_candidates(root, PATTERNS, 7, now) == []
     assert root.is_symlink()
+
+
+def test_scan_each_root_once(tmp_path):
+    first, second = tmp_path / 'logs', tmp_path / 'logs_backup'
+    for root in (first, second):
+        root.mkdir()
+        record = root / 'record.log'
+        record.touch()
+        os.utime(record, ns=(0, 0))
+
+    paths = [second, first, str(first), f'{first}/.', f'{second}/']
+    with patch('os.fwalk', wraps=os.fwalk) as walk:
+        found = scan_watch_dirs(paths, PATTERNS, 7, WEEK_NS + 1)
+    assert walk.call_count == 2
+    assert found == [first / 'record.log', second / 'record.log']
+
+
+def test_validate_all_roots_before_scanning(tmp_path):
+    with patch('os.fwalk') as walk, pytest.raises(ValueError):
+        scan_watch_dirs([tmp_path, 'relative'], PATTERNS, 7, WEEK_NS)
+    walk.assert_not_called()
