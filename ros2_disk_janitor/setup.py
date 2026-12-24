@@ -15,6 +15,7 @@ setup(
         (share + '/launch', ['launch/disk_janitor.launch.py']),
     ],
     install_requires=['setuptools'],
+    extras_require={'test': ['pytest']},
     maintainer='s25c1021fxonagawa',
     maintainer_email='s25c1021fx@chibatech.ac.jp',
     description='Monitor filesystem usage for ROS 2 recording directories.',
