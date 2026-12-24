@@ -78,10 +78,11 @@ def test_scan_depth_and_filters(tmp_path):
         os.utime(path, ns=(0, 0))
     (tmp_path / 'new.log').touch()
     now = WEEK_NS + 1
-    assert scan_candidates(tmp_path, PATTERNS, 7, now) == files[:1]
+    direct = scan_candidates(tmp_path, PATTERNS, 7, now)
+    assert [item.path for item in direct] == files[:1]
     for depth in (2, 3, 4):
         found = scan_candidates(tmp_path, PATTERNS, 7, now, depth)
-        assert found == files[:depth]
+        assert [item.path for item in found] == files[:depth]
     assert all(path.exists() for path in files)
 
 
@@ -155,10 +156,21 @@ def test_scan_each_root_once(tmp_path):
     with patch('os.fwalk', wraps=os.fwalk) as walk:
         found = scan_watch_dirs(paths, PATTERNS, 7, WEEK_NS + 1)
     assert walk.call_count == 2
-    assert found == [first / 'record.log', second / 'record.log']
+    assert [item.path for item in found] == [first / 'record.log', second / 'record.log']
 
 
 def test_validate_all_roots_before_scanning(tmp_path):
     with patch('os.fwalk') as walk, pytest.raises(ValueError):
         scan_watch_dirs([tmp_path, 'relative'], PATTERNS, 7, WEEK_NS)
     walk.assert_not_called()
+
+
+def test_oldest_first_across_roots(tmp_path):
+    child = tmp_path / 'logs'
+    child.mkdir()
+    paths = [child / 'old.log', tmp_path / 'a.log', tmp_path / 'b.log']
+    for path, stamp in zip(paths, (1, 2, 2)):
+        path.touch()
+        os.utime(path, ns=(stamp, stamp))
+    found = scan_watch_dirs([tmp_path, child], PATTERNS, 7, WEEK_NS + 3, 2)
+    assert [item.path for item in found] == paths

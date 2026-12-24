@@ -1,5 +1,6 @@
 # Copyright 2026 s25c1021fxonagawa
 
+from dataclasses import dataclass
 from fnmatch import fnmatchcase
 import os
 from pathlib import Path
@@ -10,6 +11,12 @@ from .monitor import watch_root, watch_roots
 
 
 DAY_NS = 86_400 * 1_000_000_000
+
+
+@dataclass(frozen=True)
+class Candidate:
+    path: Path
+    mtime_ns: int
 
 
 def matches_file(name: str, metadata: os.stat_result, patterns: Sequence[str],
@@ -34,7 +41,7 @@ def matches_file(name: str, metadata: os.stat_result, patterns: Sequence[str],
 
 
 def scan_candidates(root: Path, patterns: Sequence[str], max_age_days: int,
-                    now_ns: int, max_depth: int = 1) -> list[Path]:
+                    now_ns: int, max_depth: int = 1) -> list[Candidate]:
     """Scan one validated watch directory. Depth 1 includes only direct files.
 
     Return unsorted matches for inspection, not an authorized deletion list.
@@ -61,7 +68,7 @@ def scan_candidates(root: Path, patterns: Sequence[str], max_age_days: int,
                 # A parent may have been replaced since fwalk opened it.
                 path = current / name
                 if os.path.realpath(path, strict=True) == str(path):
-                    candidates.append(path)
+                    candidates.append(Candidate(path, metadata.st_mtime_ns))
             except FileNotFoundError:
                 # A recorder may rotate its logs during the scan.
                 continue
@@ -69,9 +76,10 @@ def scan_candidates(root: Path, patterns: Sequence[str], max_age_days: int,
 
 
 def scan_watch_dirs(paths: Sequence[Path | str], patterns: Sequence[str],
-                    max_age_days: int, now_ns: int, max_depth: int = 1) -> list[Path]:
-    """Scan each distinct watch root once using a shared reference time."""
-    candidates = []
+                    max_age_days: int, now_ns: int, max_depth: int = 1) -> list[Candidate]:
+    """Order unique paths globally, oldest first with a stable tie-breaker."""
+    unique = {}
     for root in watch_roots(paths):
-        candidates.extend(scan_candidates(root, patterns, max_age_days, now_ns, max_depth))
-    return candidates
+        for item in scan_candidates(root, patterns, max_age_days, now_ns, max_depth):
+            unique[item.path] = item
+    return sorted(unique.values(), key=lambda item: (item.mtime_ns, item.path))
