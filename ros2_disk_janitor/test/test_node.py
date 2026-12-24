@@ -5,11 +5,13 @@ import json
 import os
 from pathlib import Path
 import time
+from uuid import uuid4
 
 import pytest
 
 
-def test_interfaces(tmp_path):
+@pytest.mark.parametrize('dry_run', [True, False])
+def test_interfaces(tmp_path, dry_run):
     rclpy = pytest.importorskip('rclpy')
     from diagnostic_msgs.msg import DiagnosticArray
     from rclpy.executors import SingleThreadedExecutor
@@ -21,8 +23,11 @@ def test_interfaces(tmp_path):
     args = ['--ros-args', '-p', f'watch_dirs:=["{tmp_path}"]',
             '-p', 'poll_interval_s:=0.1', '-p', 'max_delete_bytes:=3',
             '-p', 'patterns:=["*.data"]', '-p', 'max_depth:=2']
+    if not dry_run:
+        args.extend(['-p', 'dry_run:=false'])
+    prefix = '/test_' + uuid4().hex
     for topic in ['/storage/purge', '/storage/usage_percent', '/diagnostics']:
-        args.extend(['-r', f'{topic}:=/test_{tmp_path.name.replace("-", "_")}{topic}'])
+        args.extend(['-r', f'{topic}:={prefix}{topic}'])
     with rclpy.init(args=args):
         node = DiskJanitor()
         peer = rclpy.create_node('janitor_test')
@@ -50,6 +55,7 @@ def test_interfaces(tmp_path):
             peer.create_subscription(DiagnosticArray, '/diagnostics', reports.append, 1)
             client = peer.create_client(Trigger, '/storage/purge')
             assert client.wait_for_service(timeout_sec=5.0)
+            assert (folder / 'a.data').exists()
             future = client.call_async(Trigger.Request())
             deadline = time.monotonic() + 5
             while not (readings and reports and future.done()):
@@ -58,8 +64,12 @@ def test_interfaces(tmp_path):
             assert 0 <= readings[0].data <= 100
             assert reports[0].status[0].name == f'ros2_disk_janitor: {tmp_path}'
             assert future.result().success
+            if not dry_run:
+                report.update(dry_run=False, deleted=1, freed_bytes=3)
             assert json.loads(future.result().message) == report
-            assert (folder / 'a.data').read_bytes() == b'abc'
+            assert (folder / 'a.data').exists() == dry_run
+            assert (folder / 'b.data').read_bytes() == b'abc'
+            assert (folder / 'ignored.log').read_bytes() == b'abc'
         finally:
             executor.shutdown()
             peer.destroy_node()

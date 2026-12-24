@@ -15,7 +15,7 @@ from std_msgs.msg import Float32
 from std_srvs.srv import Trigger
 
 from .monitor import usage_percent, validate_settings
-from .remover import preview
+from .remover import preview, remove_selected
 from .selector import limit_candidates, scan_watch_dirs, validate_selection
 
 
@@ -38,11 +38,11 @@ class DiskJanitor(Node):
         self.max_delete_bytes = setting('max_delete_bytes', 2 ** 31)
         self.audit_log_path = setting('audit_log_path', '')
         self.dry_run = setting('dry_run', True)
-        if not self.dry_run:
-            raise ValueError('Only dry_run=true is supported in this version')
         validate_selection(self.patterns, self.max_age_days, self.max_depth,
                            self.max_delete_files, self.max_delete_bytes, self.audit_log_path)
         self.paths = validate_settings(paths, interval, self.warn, self.error)
+        if not self.dry_run:
+            self.get_logger().warning('Live deletion enabled on /storage/purge')
         qos = QoSProfile(depth=1, reliability=ReliabilityPolicy.RELIABLE,
                          durability=DurabilityPolicy.TRANSIENT_LOCAL)
         self.usage_pub = self.create_publisher(Float32, '/storage/usage_percent', qos)
@@ -93,7 +93,9 @@ class DiskJanitor(Node):
 
     def purge(self, request, response):
         try:
-            report = self.preview_purge(time.time_ns())
+            selected = self.select_candidates(time.time_ns())
+            report = (preview(selected) if self.dry_run
+                      else remove_selected(selected, self.paths))
         except (OSError, ValueError) as exc:
             response.success = False
             response.message = json.dumps({'dry_run': self.dry_run, 'error': str(exc)})

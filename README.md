@@ -72,7 +72,7 @@ $ ros2 topic echo /diagnostics --once
 |---|---|---|---|
 | 配信 | `/storage/usage_percent` | `std_msgs/msg/Float32` | 測定できた監視先の最大使用率（0～100%）。すべて失敗した周期は配信しません。 |
 | 配信 | `/diagnostics` | `diagnostic_msgs/msg/DiagnosticArray` | 監視先ごとの状態、使用率、しきい値。候補数は未取得です。 |
-| サービス提供 | `/storage/purge` | `std_srvs/srv/Trigger` | 引数なし。現在は `success=false` と `not_implemented` を含む JSON を返します。 |
+| サービス提供 | `/storage/purge` | `std_srvs/srv/Trigger` | 引数なし。候補を集計し、実行結果を JSON で返します。 |
 
 アプリケーション独自の購読トピックはありません。使用率の QoS は `RELIABLE`、`TRANSIENT_LOCAL`、深さ 1 です。すべての測定に失敗しても直前の値が残るため、測定の成否は `/diagnostics` で確認してください。
 
@@ -91,7 +91,7 @@ $ ros2 launch ros2_disk_janitor disk_janitor.launch.py params_file:="$HOME/disk_
 | `poll_interval_s` | `60.0` | 測定周期（秒）。正の小数で指定します。 |
 | `warn_percent` | `75.0` | 警告を出す使用率（%）。 |
 | `min_free_percent` | `90.0` | エラーとする使用率（%）。空き率ではありません。 |
-| `dry_run` | `true` | この版では `true` のみ受け付けます。 |
+| `dry_run` | `true` | `true` は確認のみ。`false` はサービス呼び出し時に削除します。 |
 
 しきい値は `0 ≤ warn_percent < min_free_percent ≤ 100` とします。
 
@@ -105,6 +105,26 @@ $ ros2 launch ros2_disk_janitor disk_janitor.launch.py params_file:="$HOME/disk_
 | `max_delete_files` | `100` | 古い順に選ぶ件数の上限。 |
 | `max_delete_bytes` | `2147483648` | 候補の合計サイズの上限（2 GiB）。件数または容量の上限が 0 なら選びません。 |
 | `audit_log_path` | `''` | 監査ログの保存先。空文字は無効。この版では書き込みません。 |
+
+## 削除候補の確認と実行
+
+同梱設定は確認専用です。別の端末で `dry_run` が `true` であることを確認してからサービスを呼び出します。
+
+```console
+$ ros2 param get /disk_janitor_node dry_run
+Boolean value is: True
+$ ros2 service call /storage/purge std_srvs/srv/Trigger '{}'
+```
+
+`message` の例：
+
+```json
+{"candidates":2,"estimated_bytes":4096,"dry_run":true,"deleted":0,"failed":0,"freed_bytes":0}
+```
+
+実際に削除する場合は、コピーした YAML の `watch_dirs` を専用の保存先に変更し、まず `true` で件数と容量を確認してください。`/var/log` のまま実削除を有効にしないでください。`dry_run: false` に変更して再起動すると、**サービスを呼ぶたびに再走査し、確認なしで対象ファイルを削除します**。前回の確認時と候補が変わることがあります。タイマーによる自動削除はありません。
+
+信頼できる端末だけが接続する ROS 2 環境で、記録やファイルの移動を停止してから使用してください。削除直前の確認と削除は別操作です。`freed_bytes` は削除に成功したファイルのサイズの合計で、ディスクの空き容量の増分とは限りません。失敗がある場合は `success=false` になり、個別の失敗は `failed` と `errors`（先頭 5 件）で確認できます。成功した削除は取り消されません。
 
 ## テスト
 
