@@ -6,7 +6,7 @@ from unittest.mock import patch
 
 import pytest
 
-from ros2_disk_janitor.selector import Candidate, limit_candidates
+from ros2_disk_janitor.selector import Candidate, limit_candidates, validate_selection
 from ros2_disk_janitor.selector import matches_file, scan_candidates, scan_watch_dirs
 
 
@@ -207,3 +207,25 @@ def test_combined_limits(tmp_path, files, budget, count):
 def test_negative_budget():
     with pytest.raises(ValueError):
         limit_candidates([], 1, -1)
+
+
+@pytest.mark.parametrize('name, value', [
+    ('patterns', []), ('patterns', [' ']), ('patterns', ['../*.log']),
+    ('patterns', '*.log'), ('max_age_days', -1), ('max_depth', 0),
+    ('max_delete_files', -1), ('max_delete_bytes', -1), ('max_delete_files', True),
+    ('audit_log_path', 'relative.log'), ('audit_log_path', '/tmp/../audit.log'),
+])
+def test_invalid_selection(name, value):
+    settings = dict(patterns=PATTERNS, max_age_days=7, max_depth=1,
+                    max_delete_files=100, max_delete_bytes=2 ** 31, audit_log_path='')
+    settings[name] = value
+    with pytest.raises(ValueError, match=name):
+        validate_selection(**settings)
+
+
+def test_zero_limits_and_optional_audit(tmp_path):
+    audit = tmp_path / 'audit.jsonl'
+    validate_selection(PATTERNS, 0, 1, 0, 0, str(audit))
+    assert not audit.exists()
+    with pytest.raises(ValueError, match='audit_log_path'):
+        validate_selection(PATTERNS, 0, 1, 0, 0, str(tmp_path))

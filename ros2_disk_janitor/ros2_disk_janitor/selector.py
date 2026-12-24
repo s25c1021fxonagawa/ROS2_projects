@@ -20,6 +20,28 @@ class Candidate:
     size_bytes: int
 
 
+def validate_selection(patterns, max_age_days, max_depth, max_delete_files,
+                       max_delete_bytes, audit_log_path):
+    if not isinstance(patterns, (list, tuple)) or not patterns:
+        raise ValueError('patterns must be a non-empty list')
+    for pattern in patterns:
+        if (not isinstance(pattern, str) or not pattern.strip() or '/' in pattern
+                or pattern in ('.', '..') or '\x00' in pattern):
+            raise ValueError('patterns must contain filename globs only')
+    for name, value, minimum in (
+            ('max_age_days', max_age_days, 0), ('max_depth', max_depth, 1),
+            ('max_delete_files', max_delete_files, 0), ('max_delete_bytes', max_delete_bytes, 0)):
+        if type(value) is not int or value < minimum:
+            raise ValueError(f'{name} must be an integer >= {minimum}')
+    if audit_log_path != '':
+        if not isinstance(audit_log_path, str) or '\x00' in audit_log_path:
+            raise ValueError('invalid audit_log_path')
+        path = Path(audit_log_path)
+        if (not path.is_absolute() or '..' in path.parts or audit_log_path.endswith('/')
+                or path.is_symlink() or (path.exists() and not path.is_file())):
+            raise ValueError('audit_log_path must be an absolute file path or empty')
+
+
 def matches_file(name: str, metadata: os.stat_result, patterns: Sequence[str],
                  max_age_days: int, now_ns: int) -> bool:
     """Filter one basename and its lstat result, not a path for deletion.
