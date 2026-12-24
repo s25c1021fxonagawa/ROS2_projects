@@ -23,6 +23,8 @@ def test_interfaces(tmp_path, dry_run):
     args = ['--ros-args', '-p', f'watch_dirs:=["{tmp_path}"]',
             '-p', 'poll_interval_s:=0.1', '-p', 'max_delete_bytes:=3',
             '-p', 'patterns:=["*.data"]', '-p', 'max_depth:=2']
+    audit = tmp_path / 'audit.data'
+    args.extend(['-p', f'audit_log_path:="{audit}"'])
     if not dry_run:
         args.extend(['-p', 'dry_run:=false'])
     prefix = '/test_' + uuid4().hex
@@ -49,7 +51,7 @@ def test_interfaces(tmp_path, dry_run):
             assert (folder / "a.data").read_bytes() == b"abc"
             assert node.max_delete_files == 100
             assert node.max_age_days == 7
-            assert node.audit_log_path == ''
+            assert node.audit_log_path == str(audit)
             readings, reports = [], []
             peer.create_subscription(Float32, '/storage/usage_percent', readings.append, 1)
             peer.create_subscription(DiagnosticArray, '/diagnostics', reports.append, 1)
@@ -78,6 +80,16 @@ def test_interfaces(tmp_path, dry_run):
                     break
                 assert time.monotonic() < deadline
                 executor.spin_once(timeout_sec=0.1)
+            if dry_run:
+                assert values['last_purge_epoch'] == '0'
+                assert not audit.exists()
+            else:
+                entry = json.loads(audit.read_text())
+                assert entry['path'] == str(folder / 'a.data')
+                assert int(values['last_purge_epoch']) == int(entry['timestamp']) > 0
+                os.utime(audit, ns=(0, 0))
+                assert [item.path for item in node.select_candidates(time.time_ns())] == [
+                    folder / 'b.data']
         finally:
             executor.shutdown()
             peer.destroy_node()

@@ -8,7 +8,7 @@ import os
 from pathlib import Path
 import stat
 import time
-from typing import Sequence
+from typing import Callable, Sequence
 
 from .monitor import watch_root
 from .selector import Candidate
@@ -103,7 +103,8 @@ def remove_one(item: Candidate, roots: Sequence[Path]) -> None:
 
 
 def remove_selected(selected: Sequence[Candidate], roots: Sequence[Path],
-                    audit_log_path: str = '') -> PurgeReport:
+                    audit_log_path: str = '', *,
+                    on_deleted: Callable[[Path, float], None] | None = None) -> PurgeReport:
     """Stop on audit errors but retain counts for any completed removals."""
     deleted = freed = failed = 0
     errors = []
@@ -122,8 +123,11 @@ def remove_selected(selected: Sequence[Candidate], roots: Sequence[Path],
                     continue
                 deleted += 1
                 freed += item.size_bytes
+                epoch = time.time()
+                if on_deleted is not None:
+                    on_deleted(item.path, epoch)
                 if fd is not None:
-                    _record(fd, item, time.time())
+                    _record(fd, item, epoch)
     except (OSError, ValueError) as exc:
         audit_error = str(exc)
     return PurgeReport(candidates=len(selected), dry_run=False,

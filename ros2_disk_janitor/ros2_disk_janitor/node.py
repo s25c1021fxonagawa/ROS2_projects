@@ -50,6 +50,8 @@ class DiskJanitor(Node):
                          durability=DurabilityPolicy.TRANSIENT_LOCAL)
         self.usage_pub = self.create_publisher(Float32, '/storage/usage_percent', qos)
         self.diag_pub = self.create_publisher(DiagnosticArray, '/diagnostics', 10)
+        self._last_purge = dict.fromkeys(self.paths, 0)
+        self._state_lock = Lock()
         self._purge_lock = Lock()
         self._purge_group = ReentrantCallbackGroup()
         self.create_service(Trigger, '/storage/purge', self.purge,
@@ -71,6 +73,12 @@ class DiskJanitor(Node):
 
     def preview_purge(self, now_ns):
         return preview(self.select_candidates(now_ns))
+
+    def _record_deletion(self, path, epoch):
+        with self._state_lock:
+            for root in self.paths:
+                if root in path.parents and len(path.relative_to(root).parts) <= self.max_depth:
+                    self._last_purge[root] = int(epoch)
 
     def poll(self):
         report = DiagnosticArray()
@@ -98,12 +106,14 @@ class DiskJanitor(Node):
             except (OSError, ValueError) as exc:
                 status.level, status.message = DiagnosticStatus.ERROR, str(exc)
                 count = 'unavailable'
+            with self._state_lock:
+                last_purge = self._last_purge[path]
             status.values = [
                 KeyValue(key='usage_percent', value=value),
                 KeyValue(key='warn_percent', value=str(self.warn)),
                 KeyValue(key='min_free_percent', value=str(self.error)),
                 KeyValue(key='candidate_count', value=count),
-                KeyValue(key='last_purge_epoch', value='0'),
+                KeyValue(key='last_purge_epoch', value=str(last_purge)),
             ]
             report.status.append(status)
         if readings:
@@ -117,8 +127,11 @@ class DiskJanitor(Node):
             return response
         try:
             selected = self.select_candidates(time.time_ns())
-            report = (preview(selected) if self.dry_run
-                      else remove_selected(selected, self.paths, self.audit_log_path))
+            if self.dry_run:
+                report = preview(selected)
+            else:
+                report = remove_selected(selected, self.paths, self.audit_log_path,
+                                         on_deleted=self._record_deletion)
         except (OSError, ValueError) as exc:
             response.success = False
             response.message = json.dumps({'dry_run': self.dry_run, 'error': str(exc)})

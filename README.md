@@ -71,7 +71,7 @@ $ ros2 topic echo /diagnostics --once
 | 種類 | 名前 | 型 | 内容 |
 |---|---|---|---|
 | 配信 | `/storage/usage_percent` | `std_msgs/msg/Float32` | 測定できた監視先の最大使用率（0～100%）。すべて失敗した周期は配信しません。 |
-| 配信 | `/diagnostics` | `diagnostic_msgs/msg/DiagnosticArray` | 監視先ごとの状態、使用率、しきい値。候補数は未取得です。 |
+| 配信 | `/diagnostics` | `diagnostic_msgs/msg/DiagnosticArray` | 監視先ごとの状態、使用率、しきい値、削除候補数、最終削除時刻。 |
 | サービス提供 | `/storage/purge` | `std_srvs/srv/Trigger` | 引数なし。候補を集計し、実行結果を JSON で返します。 |
 
 アプリケーション独自の購読トピックはありません。使用率の QoS は `RELIABLE`、`TRANSIENT_LOCAL`、深さ 1 です。すべての測定に失敗しても直前の値が残るため、測定の成否は `/diagnostics` で確認してください。
@@ -95,7 +95,7 @@ $ ros2 launch ros2_disk_janitor disk_janitor.launch.py params_file:="$HOME/disk_
 
 しきい値は `0 ≤ warn_percent < min_free_percent ≤ 100` とします。
 
-以下は候補選定用の設定です。起動時に検証しますが、監視タイマーでは候補の走査や削除を行いません。
+以下は候補選定用の設定です。監視タイマーは候補を数えますが、削除は行いません。
 
 | パラメータ | 同梱設定 | 意味 |
 |---|---|---|
@@ -104,7 +104,7 @@ $ ros2 launch ros2_disk_janitor disk_janitor.launch.py params_file:="$HOME/disk_
 | `max_depth` | `1` | 直下を 1 とする走査の深さ。 |
 | `max_delete_files` | `100` | 古い順に選ぶ件数の上限。 |
 | `max_delete_bytes` | `2147483648` | 候補の合計サイズの上限（2 GiB）。件数または容量の上限が 0 なら選びません。 |
-| `audit_log_path` | `''` | 監査ログの保存先。空文字は無効。この版では書き込みません。 |
+| `audit_log_path` | `''` | 監査ログの絶対パス。空文字なら記録しません。 |
 
 ## 削除候補の確認と実行
 
@@ -125,6 +125,23 @@ $ ros2 service call /storage/purge std_srvs/srv/Trigger '{}'
 実際に削除する場合は、コピーした YAML の `watch_dirs` を専用の保存先に変更し、まず `true` で件数と容量を確認してください。`/var/log` のまま実削除を有効にしないでください。`dry_run: false` に変更して再起動すると、**サービスを呼ぶたびに再走査し、確認なしで対象ファイルを削除します**。前回の確認時と候補が変わることがあります。タイマーによる自動削除はありません。
 
 信頼できる端末だけが接続する ROS 2 環境で、記録やファイルの移動を停止してから使用してください。削除直前の確認と削除は別操作です。`freed_bytes` は削除に成功したファイルのサイズの合計で、ディスクの空き容量の増分とは限りません。失敗がある場合は `success=false` になり、個別の失敗は `failed` と `errors`（先頭 5 件）で確認できます。成功した削除は取り消されません。
+
+## 同時実行・監査ログ・診断
+
+`/storage/purge` の処理中に同じノードが別の要求を受けると、後の要求には `success=false` と `error: busy` を返します。後の要求は実行されません。
+
+`audit_log_path` には、書き込み可能な既存ディレクトリ内のファイルを指定します。監視先の外に置くことを推奨します。実削除に成功したときだけ、次の形式で 1 件ずつ追記します。監査ログ自体は削除候補に含めません。
+
+```json
+{"timestamp": 1798000000.5, "path": "/home/robot/rosbags/old.mcap", "size_bytes": 4096}
+```
+
+ログを開けなければ削除せず、書き込みに失敗した場合は以降の削除を中止します。どちらも `success=false` と `audit_error` を返します。書き込み失敗直前の削除は取り消せません。
+
+`/diagnostics` の `status[].values` では次の値を確認できます。
+
+- `candidate_count`：各監視先で条件に一致した件数。上限適用前のため、サービスの `candidates` とは異なる場合があります。走査失敗時は `unavailable` です。
+- `last_purge_epoch`：各監視先で最後に削除に成功した時刻（Unix 秒）。起動後に削除がなければ `0` です。確認のみの場合や削除失敗では更新しません。
 
 ## テスト
 
