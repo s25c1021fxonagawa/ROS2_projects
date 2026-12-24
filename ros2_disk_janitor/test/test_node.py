@@ -37,6 +37,10 @@ def test_interfaces(tmp_path):
                 os.utime(path, ns=(0, 0))
             selected = node.select_candidates(time.time_ns())
             assert [item.path for item in selected] == [folder / 'a.data']
+            report = json.loads(node.preview_purge(time.time_ns()).to_json())
+            assert report["candidates"] == 1 and report["estimated_bytes"] == 3
+            assert report["deleted"] == report["freed_bytes"] == 0
+            assert (folder / "a.data").read_bytes() == b"abc"
             assert node.max_delete_files == 100
             assert node.max_age_days == 7
             assert node.audit_log_path == ''

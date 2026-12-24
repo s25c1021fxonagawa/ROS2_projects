@@ -1,5 +1,7 @@
 # Copyright 2026 s25c1021fxonagawa
 
+import json
+
 from ros2_disk_janitor.remover import preview
 from ros2_disk_janitor.selector import Candidate, limit_candidates
 
@@ -28,3 +30,12 @@ def test_estimate_uses_snapshot_sizes(tmp_path):
     report = preview(items)
     assert report.estimated_bytes == 2 ** 32
     assert report.freed_bytes == 0
+
+
+def test_preview_json(tmp_path):
+    message = preview([Candidate(tmp_path / 'a.log', 0, 123)]).to_json()
+    assert len(message.splitlines()) == 1
+    assert json.loads(message) == {
+        'dry_run': True, 'candidates': 1, 'estimated_bytes': 123,
+        'deleted': 0, 'failed': 0, 'freed_bytes': 0,
+    }

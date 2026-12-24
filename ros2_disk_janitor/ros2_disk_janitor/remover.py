@@ -1,6 +1,7 @@
 # Copyright 2026 s25c1021fxonagawa
 
-from dataclasses import dataclass
+from dataclasses import asdict, dataclass
+import json
 from typing import Sequence
 
 from .selector import Candidate
@@ -14,6 +15,9 @@ class PurgeReport:
     deleted: int = 0
     failed: int = 0
     freed_bytes: int = 0
+
+    def to_json(self) -> str:
+        return json.dumps(asdict(self), separators=(",", ":"))
 
 
 def preview(selected: Sequence[Candidate]) -> PurgeReport:
