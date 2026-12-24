@@ -1,10 +1,15 @@
 # Copyright (c) 2026 Kosei Onagawa
 # SPDX-License-Identifier: MIT
 
+from contextlib import contextmanager
 from dataclasses import asdict, dataclass
 import json
+import os
+from pathlib import Path
+import stat
 from typing import Sequence
 
+from .monitor import watch_root
 from .selector import Candidate
 
 
@@ -25,3 +30,26 @@ def preview(selected: Sequence[Candidate]) -> PurgeReport:
     """Summarize the already limited selection without touching the filesystem."""
     return PurgeReport(candidates=len(selected),
                        estimated_bytes=sum(item.size_bytes for item in selected))
+
+
+@contextmanager
+def checked_parent(item: Candidate, roots: Sequence[Path]):
+    """Verify the scanned file and keep its directory open through unlink."""
+    path = item.path
+    if '..' in path.parts or not any(root in path.parents for root in roots):
+        raise ValueError('outside watch directories')
+    root = next(root for root in path.parents if root in roots)
+    watch_root(root)
+    flags = os.O_DIRECTORY | os.O_NOFOLLOW | os.O_PATH
+    fd = os.open('/', flags)
+    try:
+        for part in path.parent.parts[1:]:
+            child = os.open(part, flags, dir_fd=fd)
+            os.close(fd)
+            fd = child
+        current = os.stat(path.name, dir_fd=fd, follow_symlinks=False)
+        if not stat.S_ISREG(current.st_mode) or Candidate.snapshot(path, current) != item:
+            raise ValueError('file changed since scan')
+        yield fd
+    finally:
+        os.close(fd)

@@ -2,9 +2,12 @@
 # SPDX-License-Identifier: MIT
 
 import json
+import os
 
-from ros2_disk_janitor.remover import preview
-from ros2_disk_janitor.selector import Candidate, limit_candidates
+import pytest
+
+from ros2_disk_janitor.remover import checked_parent, preview
+from ros2_disk_janitor.selector import Candidate, limit_candidates, scan_candidates
 
 
 def test_empty_preview():
@@ -40,3 +43,37 @@ def test_preview_json(tmp_path):
         'dry_run': True, 'candidates': 1, 'estimated_bytes': 123,
         'deleted': 0, 'failed': 0, 'freed_bytes': 0,
     }
+
+
+def old_log(root, name='old.log'):
+    path = root / name
+    path.write_bytes(b'abc')
+    os.utime(path, ns=(0, 0))
+    return path
+
+
+@pytest.mark.parametrize('change', ['replace', 'modify', 'link', 'parent', 'missing', 'outside'])
+def test_reject_changed_target(tmp_path, change):
+    root = tmp_path / 'watch'
+    root.mkdir()
+    folder = root / 'sub'
+    folder.mkdir()
+    path = old_log(folder)
+    outside = old_log(tmp_path)
+    item, = scan_candidates(root, ['*.log'], 0, 1, 2)
+    if change == 'replace':
+        outside.replace(path)
+    elif change == 'modify':
+        path.write_bytes(b'new content')
+    elif change == 'link':
+        path.unlink()
+        path.symlink_to(outside)
+    elif change == 'parent':
+        folder.rename(tmp_path / 'moved')
+        folder.symlink_to(tmp_path)
+    elif change == 'missing':
+        path.unlink()
+    else:
+        item = Candidate.snapshot(outside, outside.stat())
+    with pytest.raises((OSError, ValueError)), checked_parent(item, [root]):
+        pytest.fail('unsafe candidate accepted')

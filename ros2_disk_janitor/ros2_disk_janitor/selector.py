@@ -19,6 +19,12 @@ class Candidate:
     path: Path
     mtime_ns: int
     size_bytes: int
+    identity: tuple[int, int, int] | None = None
+
+    @classmethod
+    def snapshot(cls, path, metadata):
+        identity = (metadata.st_dev, metadata.st_ino, metadata.st_ctime_ns)
+        return cls(path, metadata.st_mtime_ns, metadata.st_size, identity)
 
 
 def validate_selection(patterns, max_age_days, max_depth, max_delete_files,
@@ -92,7 +98,7 @@ def scan_candidates(root: Path, patterns: Sequence[str], max_age_days: int,
                 # A parent may have been replaced since fwalk opened it.
                 path = current / name
                 if os.path.realpath(path, strict=True) == str(path):
-                    candidates.append(Candidate(path, metadata.st_mtime_ns, metadata.st_size))
+                    candidates.append(Candidate.snapshot(path, metadata))
             except FileNotFoundError:
                 # A recorder may rotate its logs during the scan.
                 continue
