@@ -113,3 +113,30 @@ def test_scan_skips_links(tmp_path):
 def test_invalid_scan_depth(tmp_path, depth):
     with pytest.raises(ValueError, match='max_depth'):
         scan_candidates(tmp_path, PATTERNS, 7, WEEK_NS, depth)
+
+
+def test_reject_indirect_roots(tmp_path):
+    (tmp_path / 'logs').mkdir()
+    alias = tmp_path / 'alias'
+    alias.symlink_to(tmp_path)
+    for root in (alias / 'logs', tmp_path / 'logs' / '..', tmp_path / 'logs' / '../logs'):
+        with pytest.raises(ValueError):
+            scan_candidates(root, PATTERNS, 7, WEEK_NS)
+
+
+def test_parent_replaced_during_scan(tmp_path, monkeypatch):
+    root = tmp_path / 'watch'
+    outside = tmp_path / 'watch_backup'
+    for directory in (root, outside):
+        directory.mkdir()
+        (directory / 'data.log').touch()
+    now = (root / 'data.log').stat().st_mtime_ns + WEEK_NS + 1
+
+    def swap_after_match(*args):
+        root.rename(tmp_path / 'original')
+        root.symlink_to(outside)
+        return True
+
+    monkeypatch.setattr('ros2_disk_janitor.selector.matches_file', swap_after_match)
+    assert scan_candidates(root, PATTERNS, 7, now) == []
+    assert root.is_symlink()

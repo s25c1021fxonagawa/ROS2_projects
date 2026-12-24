@@ -19,10 +19,17 @@ def test_invalid_settings(tmp_path, settings):
         validate_settings([str(tmp_path)], *settings)
 
 
-def test_alias(tmp_path):
+def test_duplicate_paths(tmp_path):
+    assert validate_settings([str(tmp_path)] * 2, 60, 75, 90) == [tmp_path]
+
+
+def test_reject_alias(tmp_path):
     alias = tmp_path / 'alias'
     alias.symlink_to(tmp_path)
-    assert validate_settings([str(tmp_path), str(alias)], 60, 75, 90) == [tmp_path]
+    with pytest.raises(ValueError):
+        validate_settings([str(alias)], 60, 75, 90)
+    with pytest.raises(OSError):
+        usage_percent(alias)
 
 
 def test_usage(tmp_path, monkeypatch):

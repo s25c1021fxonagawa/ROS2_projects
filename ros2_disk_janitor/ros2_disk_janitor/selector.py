@@ -2,16 +2,17 @@
 
 from fnmatch import fnmatchcase
 import os
-from os import stat_result
 from pathlib import Path
 import stat
 from typing import Sequence
+
+from .monitor import watch_root
 
 
 DAY_NS = 86_400 * 1_000_000_000
 
 
-def matches_file(name: str, metadata: stat_result, patterns: Sequence[str],
+def matches_file(name: str, metadata: os.stat_result, patterns: Sequence[str],
                  max_age_days: int, now_ns: int) -> bool:
     """Filter one basename and its lstat result, not a path for deletion.
 
@@ -40,8 +41,7 @@ def scan_candidates(root: Path, patterns: Sequence[str], max_age_days: int,
     """
     if type(max_depth) is not int or max_depth < 1:
         raise ValueError('max_depth must be a positive integer')
-    if not root.is_absolute() or not stat.S_ISDIR(root.lstat().st_mode):
-        raise ValueError('expected an absolute, non-symlink directory')
+    root = watch_root(root)
 
     def raise_error(error):
         raise error
@@ -56,9 +56,13 @@ def scan_candidates(root: Path, patterns: Sequence[str], max_age_days: int,
         for name in files:
             try:
                 metadata = os.stat(name, dir_fd=fd, follow_symlinks=False)
+                if not matches_file(name, metadata, patterns, max_age_days, now_ns):
+                    continue
+                # A parent may have been replaced since fwalk opened it.
+                path = current / name
+                if os.path.realpath(path, strict=True) == str(path):
+                    candidates.append(path)
             except FileNotFoundError:
                 # A recorder may rotate its logs during the scan.
                 continue
-            if matches_file(name, metadata, patterns, max_age_days, now_ns):
-                candidates.append(current / name)
     return candidates

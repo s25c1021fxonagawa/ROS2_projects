@@ -5,6 +5,16 @@ import os
 from pathlib import Path
 
 
+def watch_root(raw) -> Path:
+    """Require a direct absolute path below a top-level directory."""
+    path = Path(raw)
+    if not path.is_absolute() or len(path.parts) < 3 or '..' in path.parts:
+        raise ValueError(f'unsafe watch directory: {path}')
+    if os.path.realpath(path, strict=True) != str(path) or not path.is_dir():
+        raise ValueError(f'expected a directory without symlinks: {path}')
+    return path
+
+
 def validate_settings(paths, interval, warn, error):
     if not paths:
         raise ValueError('watch_dirs is required')
@@ -13,22 +23,15 @@ def validate_settings(paths, interval, warn, error):
     if not 0 <= warn < error <= 100:
         raise ValueError('expected 0 <= warn_percent < min_free_percent <= 100')
 
-    roots = set()
-    for raw in paths:
-        path = Path(raw)
-        if not path.is_absolute():
-            raise ValueError(f'expected absolute path: {raw}')
-        path = path.resolve(strict=True)
-        if len(path.parts) < 3 or not path.is_dir():
-            raise ValueError(f'unsafe or invalid watch directory: {path}')
-        roots.add(path)
-    return sorted(roots)
+    return sorted({watch_root(raw) for raw in paths})
 
 
 def usage_percent(path):
-    if not path.is_dir():
-        raise OSError(f'not a directory: {path}')
-    stats = os.statvfs(path)
+    try:
+        root = watch_root(path)
+    except ValueError as exc:
+        raise OSError(str(exc)) from exc
+    stats = os.statvfs(root)
     if stats.f_blocks <= 0:
         raise OSError('filesystem reports no capacity')
     available = min(stats.f_blocks, max(0, stats.f_bavail))
