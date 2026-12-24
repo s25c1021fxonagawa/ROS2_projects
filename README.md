@@ -169,6 +169,7 @@ $ colcon test-result --verbose
 
 - スクリプトの添削・バグが発生しやすい箇所の指摘
 - README及びLICENSEの添削
+- テストスクリプトの添削
 
 ## ライセンス
 
