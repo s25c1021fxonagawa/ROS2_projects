@@ -2,6 +2,8 @@
 
 [![ROS 2 tests](https://github.com/s25c1021fxonagawa/ROS2_projects/actions/workflows/ros2.yml/badge.svg?branch=main)](https://github.com/s25c1021fxonagawa/ROS2_projects/actions/workflows/ros2.yml)
 
+`ros2_disk_janitor` は、rosbag やログの保存先を監視する ROS 2 パッケージです。`disk_janitor_node` が使用率と古いファイルの件数を配信します。ディスクの使用率が上がっても自動では削除しません。既定では `/storage/purge` を呼んでも候補の確認だけを行います。
+
 ## 動作環境
 
 - Ubuntu 24.04、ROS 2 Kilted、Python 3.12、Bash
@@ -108,11 +110,15 @@ $ ros2 launch ros2_disk_janitor disk_janitor.launch.py params_file:="$HOME/disk_
 
 ## 削除候補の確認と実行
 
-同梱設定は確認専用です。別の端末で `dry_run` が `true` であることを確認してからサービスを呼び出します。
+同梱設定は確認専用です。別の端末でノードが 1 台だけ起動していることと、`dry_run` が `true` であることを確認します。`false` の場合はサービスを呼ばず、設定を変更して再起動してください。
 
 ```console
+$ ros2 service info /storage/purge
 $ ros2 param get /disk_janitor_node dry_run
 Boolean value is: True
+```
+
+```console
 $ ros2 service call /storage/purge std_srvs/srv/Trigger '{}'
 ```
 
@@ -122,13 +128,17 @@ $ ros2 service call /storage/purge std_srvs/srv/Trigger '{}'
 {"candidates":2,"estimated_bytes":4096,"dry_run":true,"deleted":0,"failed":0,"freed_bytes":0}
 ```
 
-実際に削除する場合は、コピーした YAML の `watch_dirs` を専用の保存先に変更し、まず `true` で件数と容量を確認してください。`/var/log` のまま実削除を有効にしないでください。`dry_run: false` に変更して再起動すると、**サービスを呼ぶたびに再走査し、確認なしで対象ファイルを削除します**。前回の確認時と候補が変わることがあります。タイマーによる自動削除はありません。
+`candidates` は上限適用後の件数、`estimated_bytes` はその合計サイズです。複数の監視先で同じパスを検出しても、サービスでは 1 回だけ数えます。古い順に選び、次のファイルが容量上限を超えるとそこで止めます。新しい小さなファイルを代わりに選ぶことはありません。
+
+### 実際に削除する場合
+
+コピーした YAML の `watch_dirs` を専用の保存先に変更し、まず `true` で件数と容量を確認してください。`/var/log` のまま実削除を有効にしないでください。`dry_run: false` に変更して再起動すると、**サービスを呼ぶたびに再走査し、確認なしで対象ファイルを削除します**。前回の確認時と候補が変わることがあります。タイマーによる自動削除はありません。
 
 信頼できる端末だけが接続する ROS 2 環境で、記録やファイルの移動を停止してから使用してください。削除直前の確認と削除は別操作です。`freed_bytes` は削除に成功したファイルのサイズの合計で、ディスクの空き容量の増分とは限りません。失敗がある場合は `success=false` になり、個別の失敗は `failed` と `errors`（先頭 5 件）で確認できます。成功した削除は取り消されません。
 
 ## 同時実行・監査ログ・診断
 
-`/storage/purge` の処理中に同じノードが別の要求を受けると、後の要求には `success=false` と `error: busy` を返します。後の要求は実行されません。
+`/storage/purge` の処理中に同じノードが別の要求を受けると、後の要求には `success=false` を返し、JSON の `error` に `busy` を設定します。後の要求は実行されません。
 
 `audit_log_path` には、書き込み可能な既存ディレクトリ内のファイルを指定します。監視先の外に置くことを推奨します。実削除に成功したときだけ、次の形式で 1 件ずつ追記します。監査ログ自体は削除候補に含めません。
 
@@ -153,7 +163,7 @@ $ colcon test --packages-select ros2_disk_janitor --return-code-on-test-failure
 $ colcon test-result --verbose
 ```
 
-[テスト](ros2_disk_janitor/test) では監視先の検証、ファイルの抽出、件数・容量の上限、集計結果を確認します。通信テストではノードを起動し、トピックの受信とサービスの応答を確認します。
+[テスト](ros2_disk_janitor/test) では監視先の検証、ファイルの抽出、件数・容量の上限、集計結果を確認します。通信テストでは `ros2 run` と `ros2 launch` の両方でノードを起動して診断を受信します。サービスのテストでは一時ディレクトリ内のファイルを使い、確認と削除の違い、多重実行の拒否、監視先が消失した後の復旧を検証します。
 
 ## 生成AIの使用用途
 
