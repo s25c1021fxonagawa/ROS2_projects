@@ -1,0 +1,87 @@
+# Copyright 2026 s25c1021fxonagawa
+
+import json
+
+from diagnostic_msgs.msg import DiagnosticArray, DiagnosticStatus, KeyValue
+import rclpy
+from rcl_interfaces.msg import ParameterDescriptor
+from rclpy.executors import ExternalShutdownException
+from rclpy.node import Node
+from rclpy.parameter import Parameter
+from rclpy.qos import DurabilityPolicy, QoSProfile, ReliabilityPolicy
+from std_msgs.msg import Float32
+from std_srvs.srv import Trigger
+
+from .monitor import usage_percent, validate_settings
+
+
+class DiskJanitor(Node):
+    def __init__(self):
+        super().__init__('disk_janitor_node')
+
+        def setting(name, default):
+            return self.declare_parameter(
+                name, default, ParameterDescriptor(read_only=True)).value
+
+        paths = setting('watch_dirs', Parameter.Type.STRING_ARRAY)
+        interval = setting('poll_interval_s', 60.0)
+        self.warn = setting('warn_percent', 75.0)
+        self.error = setting('min_free_percent', 90.0)
+        if not setting('dry_run', True):
+            raise ValueError('Only dry_run=true is supported in this version')
+        self.paths = validate_settings(paths, interval, self.warn, self.error)
+        qos = QoSProfile(depth=1, reliability=ReliabilityPolicy.RELIABLE,
+                         durability=DurabilityPolicy.TRANSIENT_LOCAL)
+        self.usage_pub = self.create_publisher(Float32, '/storage/usage_percent', qos)
+        self.diag_pub = self.create_publisher(DiagnosticArray, '/diagnostics', 10)
+        self.create_service(Trigger, '/storage/purge', self.purge)
+        self.create_timer(interval, self.poll)
+        self.poll()
+
+    def poll(self):
+        report = DiagnosticArray()
+        report.header.stamp = self.get_clock().now().to_msg()
+        readings = []
+        for path in self.paths:
+            status = DiagnosticStatus(name=f'ros2_disk_janitor: {path}')
+            try:
+                usage = usage_percent(path)
+            except OSError as exc:
+                status.level, status.message = DiagnosticStatus.ERROR, str(exc)
+                value = 'unavailable'
+            else:
+                readings.append(usage)
+                value = str(usage)
+                if usage >= self.error:
+                    status.level, status.message = DiagnosticStatus.ERROR, 'Critical'
+                elif usage >= self.warn:
+                    status.level, status.message = DiagnosticStatus.WARN, 'High usage'
+                else:
+                    status.level, status.message = DiagnosticStatus.OK, 'OK'
+            status.values = [
+                KeyValue(key='usage_percent', value=value),
+                KeyValue(key='warn_percent', value=str(self.warn)),
+                KeyValue(key='min_free_percent', value=str(self.error)),
+                KeyValue(key='candidate_count', value='unavailable'),
+                KeyValue(key='last_purge_epoch', value='0'),
+            ]
+            report.status.append(status)
+        if readings:
+            self.usage_pub.publish(Float32(data=max(readings)))
+        self.diag_pub.publish(report)
+
+    def purge(self, request, response):
+        response.success = False
+        response.message = json.dumps({'error': 'not_implemented', 'dry_run': True})
+        return response
+
+
+def main(args=None):
+    with rclpy.init(args=args):
+        node = DiskJanitor()
+        try:
+            rclpy.spin(node)
+        except (KeyboardInterrupt, ExternalShutdownException):
+            pass
+        finally:
+            node.destroy_node()

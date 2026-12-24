@@ -1,0 +1,7 @@
+disk_janitor_node:
+  ros__parameters:
+    watch_dirs: ['/var/log']
+    poll_interval_s: 60.0
+    warn_percent: 75.0
+    min_free_percent: 90.0
+    dry_run: true
