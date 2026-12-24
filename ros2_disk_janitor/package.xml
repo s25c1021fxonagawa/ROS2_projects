@@ -7,6 +7,7 @@
   <description>Monitor filesystem usage for ROS 2 recording directories.</description>
   <maintainer email="s25c1021fx@chibatech.ac.jp">Kosei Onagawa</maintainer>
   <license>MIT</license>
+  <author>Kosei Onagawa</author>
   <buildtool_depend>ament_python</buildtool_depend>
   <exec_depend>rclpy</exec_depend>
   <exec_depend>rcl_interfaces</exec_depend>

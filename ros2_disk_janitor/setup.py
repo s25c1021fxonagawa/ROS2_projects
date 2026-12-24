@@ -17,6 +17,7 @@ setup(
     ],
     install_requires=['setuptools'],
     extras_require={'test': ['pytest']},
+    author='Kosei Onagawa',
     maintainer='Kosei Onagawa',
     maintainer_email='s25c1021fx@chibatech.ac.jp',
     description='Monitor filesystem usage for ROS 2 recording directories.',
