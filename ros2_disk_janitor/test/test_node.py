@@ -2,6 +2,7 @@
 
 import json
 import os
+from pathlib import Path
 import time
 
 import pytest
@@ -56,4 +57,25 @@ def test_interfaces(tmp_path):
         finally:
             executor.shutdown()
             peer.destroy_node()
+            node.destroy_node()
+
+
+def test_bundled_parameters():
+    rclpy = pytest.importorskip('rclpy')
+    from ros2_disk_janitor.node import DiskJanitor
+
+    config = Path(__file__).resolve().parents[1] / 'config' / 'disk_janitor.yaml'
+    args = ['--ros-args', '--params-file', str(config)]
+    for topic in ['/storage/purge', '/storage/usage_percent', '/diagnostics']:
+        args.extend(['-r', f'{topic}:=/test_config{topic}'])
+    with rclpy.init(args=args):
+        node = DiskJanitor()
+        try:
+            assert node.paths == [Path('/var/log')]
+            assert node.patterns == ['*.mcap', '*.db3', '*.log']
+            assert (node.max_age_days, node.max_depth) == (7, 1)
+            assert (node.max_delete_files, node.max_delete_bytes) == (100, 2 ** 31)
+            assert node.get_parameter('dry_run').value is True
+            assert node.audit_log_path == ''
+        finally:
             node.destroy_node()
