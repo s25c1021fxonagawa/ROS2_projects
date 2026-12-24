@@ -13,6 +13,7 @@ from std_msgs.msg import Float32
 from std_srvs.srv import Trigger
 
 from .monitor import usage_percent, validate_settings
+from .remover import preview
 from .selector import limit_candidates, scan_watch_dirs, validate_selection
 
 
@@ -51,6 +52,9 @@ class DiskJanitor(Node):
         ordered = scan_watch_dirs(self.paths, self.patterns, self.max_age_days,
                                   now_ns, self.max_depth)
         return limit_candidates(ordered, self.max_delete_files, self.max_delete_bytes)
+
+    def preview_purge(self, now_ns):
+        return preview(self.select_candidates(now_ns))
 
     def poll(self):
         report = DiagnosticArray()
