@@ -6,6 +6,7 @@ from unittest.mock import patch
 
 import pytest
 
+from ros2_disk_janitor.selector import Candidate, limit_candidates
 from ros2_disk_janitor.selector import matches_file, scan_candidates, scan_watch_dirs
 
 
@@ -182,3 +183,14 @@ def test_candidate_size(tmp_path):
     now = path.stat().st_mtime_ns + WEEK_NS + 1
     item, = scan_watch_dirs([tmp_path], PATTERNS, 7, now)
     assert item.size_bytes == 3
+
+
+@pytest.mark.parametrize('limit, expected', [(0, 0), (1, 1), (2, 2), (3, 2)])
+def test_file_limit(tmp_path, limit, expected):
+    items = [Candidate(tmp_path / str(i), i, 1) for i in range(2)]
+    assert limit_candidates(items, limit) == items[:expected]
+
+
+def test_negative_file_limit():
+    with pytest.raises(ValueError):
+        limit_candidates([], -1)

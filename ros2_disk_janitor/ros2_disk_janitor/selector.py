@@ -84,3 +84,9 @@ def scan_watch_dirs(paths: Sequence[Path | str], patterns: Sequence[str],
         for item in scan_candidates(root, patterns, max_age_days, now_ns, max_depth):
             unique[item.path] = item
     return sorted(unique.values(), key=lambda item: (item.mtime_ns, item.path))
+
+
+def limit_candidates(ordered: Sequence[Candidate], max_delete_files: int) -> list[Candidate]:
+    if type(max_delete_files) is not int or max_delete_files < 0:
+        raise ValueError('max_delete_files must be a non-negative integer')
+    return list(ordered[:max_delete_files])
