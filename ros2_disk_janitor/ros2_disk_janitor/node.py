@@ -2,12 +2,14 @@
 # SPDX-License-Identifier: MIT
 
 import json
+from threading import Lock
 import time
 
 from diagnostic_msgs.msg import DiagnosticArray, DiagnosticStatus, KeyValue
 import rclpy
 from rcl_interfaces.msg import ParameterDescriptor
-from rclpy.executors import ExternalShutdownException
+from rclpy.callback_groups import ReentrantCallbackGroup
+from rclpy.executors import ExternalShutdownException, MultiThreadedExecutor
 from rclpy.node import Node
 from rclpy.parameter import Parameter
 from rclpy.qos import DurabilityPolicy, QoSProfile, ReliabilityPolicy
@@ -47,7 +49,10 @@ class DiskJanitor(Node):
                          durability=DurabilityPolicy.TRANSIENT_LOCAL)
         self.usage_pub = self.create_publisher(Float32, '/storage/usage_percent', qos)
         self.diag_pub = self.create_publisher(DiagnosticArray, '/diagnostics', 10)
-        self.create_service(Trigger, '/storage/purge', self.purge)
+        self._purge_lock = Lock()
+        self._purge_group = ReentrantCallbackGroup()
+        self.create_service(Trigger, '/storage/purge', self.purge,
+                            callback_group=self._purge_group)
         self.create_timer(interval, self.poll)
         self.poll()
 
@@ -92,6 +97,10 @@ class DiskJanitor(Node):
         self.diag_pub.publish(report)
 
     def purge(self, request, response):
+        if not self._purge_lock.acquire(blocking=False):
+            response.success = False
+            response.message = json.dumps({'error': 'busy', 'dry_run': self.dry_run})
+            return response
         try:
             selected = self.select_candidates(time.time_ns())
             report = (preview(selected) if self.dry_run
@@ -102,15 +111,20 @@ class DiskJanitor(Node):
         else:
             response.success = report.failed == 0
             response.message = report.to_json()
+        finally:
+            self._purge_lock.release()
         return response
 
 
 def main(args=None):
     with rclpy.init(args=args):
         node = DiskJanitor()
+        executor = MultiThreadedExecutor(num_threads=3)
+        executor.add_node(node)
         try:
-            rclpy.spin(node)
+            executor.spin()
         except (KeyboardInterrupt, ExternalShutdownException):
             pass
         finally:
+            executor.shutdown()
             node.destroy_node()

@@ -95,3 +95,46 @@ def test_bundled_parameters():
             assert node.audit_log_path == ''
         finally:
             node.destroy_node()
+
+
+def test_concurrent_purge_returns_busy(tmp_path, monkeypatch):
+    rclpy = pytest.importorskip('rclpy')
+    from threading import Event
+    from rclpy.executors import MultiThreadedExecutor
+    from std_srvs.srv import Trigger
+    from ros2_disk_janitor.node import DiskJanitor
+
+    entered, release = Event(), Event()
+
+    def pause_scan(now_ns):
+        entered.set()
+        assert release.wait(10)
+        return []
+
+    args = ['--ros-args', '-p', f'watch_dirs:=["{tmp_path}"]',
+            '-r', f'/storage/purge:=/test_{uuid4().hex}/purge']
+    with rclpy.init(args=args):
+        node = DiskJanitor()
+        monkeypatch.setattr(node, 'select_candidates', pause_scan)
+        executor = MultiThreadedExecutor(num_threads=3)
+        executor.add_node(node)
+        try:
+            client = node.create_client(Trigger, '/storage/purge')
+            assert client.wait_for_service(timeout_sec=5)
+            first = client.call_async(Trigger.Request())
+            deadline = time.monotonic() + 5
+            while not entered.is_set():
+                assert time.monotonic() < deadline
+                executor.spin_once(timeout_sec=0.05)
+            second = client.call_async(Trigger.Request())
+            executor.spin_until_future_complete(second, timeout_sec=5)
+            assert second.done() and not second.result().success
+            assert json.loads(second.result().message)['error'] == 'busy'
+            assert not first.done()
+            release.set()
+            executor.spin_until_future_complete(first, timeout_sec=5)
+            assert first.done() and first.result().success
+        finally:
+            release.set()
+            executor.shutdown()
+            node.destroy_node()
